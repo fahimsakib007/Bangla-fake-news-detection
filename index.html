@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VeriBangla - Fake News Detector</title>
+    <link href="https://fonts.googleapis.com/css2?family=Merriweather:wght@300;400;700;900&family=Segoe+UI:wght@400;600;700&family=Hind+Siliguri:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+    <nav class="navbar">
+        <div class="logo">VeriBangla</div>
+    </nav>
+
+    <header class="hero">
+        <h1>Bangla Fake News Detection</h1>
+        <p>Advanced AI-powered verification for the modern information age.</p>
+    </header>
+
+    <div class="main-container">
+        
+        <div class="left-column">
+            <div class="input-card">
+                <form id="analyzeForm" action="/predict" method="POST">
+                    
+                    <div class="model-selection">
+                        <label for="model-select">🧠 Active AI Model:</label>
+                        <select id="model-select" name="model_choice">
+                            <option value="base">Base Model (Pre-trained)</option>
+                            <option value="finetuned_me" selected>Fine-Tuned (Shakib alom fahim)</option>
+                            <option value="finetuned_mate1">Fine-Tuned (Hasibur rahim)</option>
+                            <option value="finetuned_mate2">Fine-Tuned (Sanjida sultana)</option>
+                        </select>
+                    </div>
+
+                    <div class="textarea-wrapper">
+                        <textarea id="newsText" name="text" rows="8" placeholder="Paste a Bengali news article or headline here..." required>{{ input_text }}</textarea>
+                        <button type="button" id="pasteBtn" class="paste-btn" title="Paste from clipboard and verify instantly">📋 Paste & Verify</button>
+                    </div>
+
+                    <button type="submit" class="btn-check" id="submitBtn">Analyze Veracity</button>
+                </form>
+
+                <div id="loading-spinner" class="loader-container">
+                    <div class="loader"></div>
+                    <p>Analyzing context and extracting reasoning...</p>
+                </div>
+
+                <div id="results-area">
+                    {% if prediction_text %}
+                        <div class="result-box {{ status_class }}">
+                            {{ prediction_text }}
+                            <div class="tooltip">❓
+                                <span class="tooltiptext">Confidence score based on AI training data. Closer to 1.0 means higher certainty.</span>
+                            </div>
+                        </div>
+                        
+                        {% if highlighted_reason %}
+                        <div class="reason-box {{ status_class }}">
+                            <span class="reason-label">{{ reason_type }}</span>
+                            <span class="highlight-text">"{{ highlighted_reason }}"</span>
+                            <div class="tooltip">❓
+                                <span class="tooltiptext">This is the specific text segment or pattern that triggered the model's final verdict.</span>
+                            </div>
+                        </div>
+                        {% endif %}
+                    {% else %}
+                        <div class="empty-state" id="empty-state">
+                            <span class="empty-icon">🔍</span>
+                            <p>Paste a Bengali news article or click a trending headline to verify its authenticity.</p>
+                        </div>
+                    {% endif %}
+                </div>
+
+            </div>
+        </div>
+
+        <div class="right-column">
+            <div class="news-section">
+                <div class="news-header">
+                    <h3>Bangla News</h3> <span class="live-badge">Live</span>
+                </div>
+                
+                <ul class="news-list">
+                    {% for article in articles %}
+                        <li>
+                            <div class="news-item-wrapper">
+                                <a href="javascript:void(0);" class="auto-analyze-btn" data-url="{{ article['url'] }}">
+                                    <div class="news-accent"></div>
+                                    <div class="news-content">
+                                        <span class="headline-text">{{ article['title'] }}</span>
+                                        <span class="arrow-icon">&#8594;</span>
+                                    </div>
+                                </a>
+                                <a href="{{ article['url'] }}" target="_blank" class="read-original-link" title="Read Original Source">🔗</a>
+                            </div>
+                        </li>
+                    {% else %}
+                        <li style="padding: 20px; text-align: center; color: #888; font-size: 0.9rem;">
+                            Waiting for new data stream...
+                        </li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const analyzeForm = document.getElementById('analyzeForm');
+            const submitBtn = document.getElementById('submitBtn');
+            const newsTextarea = document.getElementById('newsText');
+            const pasteBtn = document.getElementById('pasteBtn');
+            const loadingSpinner = document.getElementById('loading-spinner');
+            const resultsArea = document.getElementById('results-area');
+            const newsLinks = document.querySelectorAll('.auto-analyze-btn');
+
+            // 1. Loading Spinner Logic
+            analyzeForm.addEventListener('submit', function() {
+                loadingSpinner.style.display = 'block';
+                if (resultsArea) resultsArea.style.display = 'none';
+                submitBtn.disabled = true;
+                submitBtn.innerText = "Processing...";
+            });
+
+            // 2. Paste & Verify Clipboard Logic
+            pasteBtn.addEventListener('click', async function() {
+                try {
+                    const text = await navigator.clipboard.readText();
+                    if (text) {
+                        newsTextarea.value = text;
+                        // Instantly trigger the form submission
+                        analyzeForm.dispatchEvent(new Event('submit'));
+                        analyzeForm.submit();
+                    }
+                } catch (err) {
+                    alert('Could not access clipboard. Please ensure you have granted permission, or paste manually using Ctrl+V / Cmd+V.');
+                }
+            });
+
+            // 3. Sidebar Fetch Logic
+            newsLinks.forEach(link => {
+                link.addEventListener('click', async function(e) {
+                    e.preventDefault();
+                    const articleUrl = this.getAttribute('data-url');
+                    
+                    newsTextarea.value = "Fetching full article text... Please wait...";
+                    submitBtn.disabled = true;
+                    submitBtn.innerText = "Loading Article...";
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+
+                    try {
+                        const response = await fetch('/get_article_text', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ url: articleUrl })
+                        });
+                        
+                        const data = await response.json();
+                        
+                        if (data.text) {
+                            newsTextarea.value = data.text;
+                        } else {
+                            newsTextarea.value = "Could not fetch text automatically. Please try pasting the text manually.";
+                        }
+                    } catch (error) {
+                        newsTextarea.value = "Error connecting to server. Please try again.";
+                    } finally {
+                        submitBtn.disabled = false;
+                        submitBtn.innerText = "Analyze Veracity";
+                    }
+                });
+            });
+        });
+    </script>
+</body>
+</html>
